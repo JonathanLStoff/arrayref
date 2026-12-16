@@ -63,6 +63,7 @@ macro_rules! array_ref {
             }
             let offset = $offset;
             let slice = &$arr[offset..offset + $len];
+            assert!(slice.len() == $len);
             #[allow(unused_unsafe)]
             unsafe {
                 as_array(slice)
@@ -289,6 +290,7 @@ macro_rules! array_mut_ref {
             }
             let offset = $offset;
             let slice = &mut $arr[offset..offset + $len];
+            assert!(slice.len() == $len);
             #[allow(unused_unsafe)]
             unsafe {
                 as_array(slice)
@@ -500,5 +502,57 @@ mod test {
 
         let (_,) = array_refs![&data,; ..;];
         let (_,) = mut_array_refs![&mut data,; ..;];
+    }
+
+    struct BadIndex;
+
+    impl core::ops::Index<core::ops::Range<usize>> for BadIndex {
+        type Output = [u8];
+        fn index(&self, _index: core::ops::Range<usize>) -> &[u8] {
+            &[]
+        }
+    }
+
+    impl core::ops::IndexMut<core::ops::Range<usize>> for BadIndex {
+        fn index_mut(&mut self, _index: core::ops::Range<usize>) -> &mut [u8] {
+            &mut []
+        }
+    }
+
+    #[test]
+    #[should_panic]
+    fn array_ref_rejects_short_custom_index_slice() {
+        let bad = BadIndex;
+        let _r: &[u8; 5] = array_ref![bad, 0, 5];
+    }
+
+    #[test]
+    #[should_panic]
+    fn array_mut_ref_rejects_short_custom_index_slice() {
+        let mut bad = BadIndex;
+        let _r: &mut [u8; 5] = array_mut_ref![bad, 0, 5];
+    }
+
+    struct GoodIndex([u8; 6]);
+
+    impl core::ops::Index<core::ops::Range<usize>> for GoodIndex {
+        type Output = [u8];
+        fn index(&self, index: core::ops::Range<usize>) -> &[u8] {
+            &self.0[index]
+        }
+    }
+
+    impl core::ops::IndexMut<core::ops::Range<usize>> for GoodIndex {
+        fn index_mut(&mut self, index: core::ops::Range<usize>) -> &mut [u8] {
+            &mut self.0[index]
+        }
+    }
+
+    #[test]
+    fn custom_index_with_valid_len_works() {
+        let mut good = GoodIndex([1, 2, 3, 4, 5, 6]);
+        assert_eq!(array_ref![good, 1, 4], &[2, 3, 4, 5]);
+        *array_mut_ref![good, 2, 3] = [7, 8, 9];
+        assert_eq!(good.0, [1, 2, 7, 8, 9, 6]);
     }
 } // mod test
